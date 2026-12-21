@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>D&D 5.5 — Inventário & Baú</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Inventário D&D" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.16);
+      --danger: #ef4444;
+      --success: #10b981;
+      --info: #3b82f6;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    body.light {
+      --bg: #f4efe6;
+      --surface: #fffdf8;
+      --surface-2: #efe7d8;
+      --border: #d6cbb5;
+      --text: #1f1b16;
+      --muted: #6b5e4b;
+      --accent: #b45309;
+      --accent-soft: rgba(180, 83, 9, 0.12);
+      --danger: #b91c1c;
+      --success: #047857;
+      --info: #1d4ed8;
+      --shadow: 0 6px 18px rgba(60, 45, 20, 0.12);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    .app {
+      width: 100%;
+      max-width: 480px;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      position: relative;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    header h1 {
+      font-size: 16px;
+      margin: 0;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-actions { display: flex; gap: 6px; align-items: center; }
+    button, .btn-label {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: opacity 0.15s, transform 0.08s;
+    }
+    button:active, .btn-label:active { transform: scale(0.97); }
+    button.primary {
+      background: var(--accent);
+      color: #0b1120;
+      border-color: var(--accent);
+    }
+    body.light button.primary { color: #fffdf8; }
+    button.danger { background: rgba(239,68,68,0.14); color: var(--danger); border-color: rgba(239,68,68,0.35); }
+    button.ghost { background: transparent; border-color: transparent; }
+    button.sm { padding: 4px 8px; font-size: 12px; border-radius: 8px; }
+    main {
+      flex: 1;
+      padding: 14px;
+      padding-bottom: 90px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      box-shadow: var(--shadow);
+    }
+    .card-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 0 0 10px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .wrap { flex-wrap: wrap; }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(245,158,11,0.3);
+    }
+    .badge.info { background: rgba(59,130,246,0.15); color: var(--info); border-color: rgba(59,130,246,0.3); }
+    .badge.danger { background: rgba(239,68,68,0.15); color: var(--danger); border-color: rgba(239,68,68,0.3); }
+    .badge.success { background: rgba(16,185,129,0.15); color: var(--success); border-color: rgba(16,185,129,0.3); }
+    .muted { color: var(--muted); font-size: 12px; }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 14px;
+    }
+    label.field { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .slot {
+      background: var(--surface-2);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      font-size: 12px;
+      min-height: 54px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .slot.filled { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+    .slot small { color: var(--muted); font-size: 10px; text-transform: uppercase; font-weight: 700; }
+    .slot strong { font-size: 12px; margin-top: 2px; }
+    .progress {
+      width: 100%;
+      height: 8px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .progress > div {
+      height: 100%;
+      background: var(--success);
+      transition: width 0.2s, background 0.2s;
+    }
+    .item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      cursor: pointer;
+    }
+    .item-row + .item-row { margin-top: 8px; }
+    .item-info { min-width: 0; flex: 1; }
+    .item-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .item-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .coin-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      text-align: center;
+    }
+    .coin-box label { font-size: 11px; font-weight: 700; color: var(--accent); display: block; margin-bottom: 4px; }
+    .coin-box input { text-align: center; font-weight: 700; padding: 5px; }
+    nav.tabs {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 480px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+      gap: 8px;
+      z-index: 25;
+    }
+    nav.tabs button {
+      padding: 10px;
+      border-radius: 12px;
+      font-size: 13px;
+    }
+    nav.tabs button.active {
+      background: var(--accent);
+      color: #0b1120;
+      border-color: var(--accent);
+    }
+    body.light nav.tabs button.active { color: #fffdf8; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 50;
+    }
+    .modal {
+      width: 100%;
+      max-width: 480px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-top-left-radius: 20px;
+      border-top-right-radius: 20px;
+      border: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: var(--surface-2);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .switch-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--accent);
+    }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--accent);
+      color: #0b1120;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      z-index: 60;
+      box-shadow: var(--shadow);
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="row" style="min-width:0;">
+      <button id="btnHome" class="sm hidden" onclick="goHome()" title="Tela Inicial">←</button>
+      <h1 id="headerTitle">D&amp;D 5.5 • Inventário</h1>
+    </div>
+    <div class="header-actions">
+      <button id="btnDmToggle" class="sm hidden" onclick="toggleDmMode()">👑 Mestre</button>
+      <button class="sm" onclick="toggleTheme()" id="btnTheme" title="Alternar tema">☀️</button>
+    </div>
+  </header>
+
+  <main id="mainContent"></main>
+
+  <nav class="tabs hidden" id="bottomNav">
+    <button id="tabInv" class="active" onclick="switchTab('inventory')">🎒 Inventário</button>
+    <button id="tabChest" onclick="switchTab('chest')">🧰 Baú do Grupo</button>
+  </nav>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+  const STORAGE_KEY = 'dnd55_inventario_pwa_v1';
+  const THEME_KEY = 'dnd55_inventario_theme_v1';
+
+  const SIZE_MULT = {
+    'Miúdo': 0.5,
+    'Pequeno': 1,
+    'Médio': 1,
+    'Grande': 2,
+    'Enorme': 4,
+    'Imenso': 8
+  };
+
+  const DEFAULT_STATE = {
+    campaigns: [
+      {
+        id: 'vaeloria',
+        name: 'Vaeloria',
+        weightMode: 'realista',
+        weightRules: { size: true, conMod: true, strMod: true },
+        chestCoins: { po: 120, pp: 45, pc: 30 },
+        chestItems: [
+          { id: 'c1', name: 'Corda de Cânhamo (15m)', qty: 2, weight: 5, category: 'Equipamento', notes: 'Resistente.' },
+          { id: 'c2', name: 'Kit de Curandeiro', qty: 1, weight: 1.5, category: 'Consumível', notes: '10 usos restantes.' }
+        ],
+        characters: [
+          {
+            id: 'jonas',
+            name: 'Jonas',
+            role: 'Mago',
+            size: 'Médio',
+            strMod: -1,
+            conMod: 2,
+            coins: { po: 35, pp: 12, pc: 8 },
+            slots: { weapon1: 'i1', weapon2: null, head: null, chest: 'i2', legs: null, boots: null },
+            items: [
+              { id: 'i1', name: 'Cajado Arcano', qty: 1, weight: 2, category: 'Arma', slot: 'weapon', attuned: false, notes: 'Foco arcano.' },
+              { id: 'i2', name: 'Manto da Proteção', qty: 1, weight: 1, category: 'Armadura', slot: 'chest', attuned: true, notes: '+1 CA e salvaguardas.' },
+              { id: 'i3', name: 'Poção de Cura', qty: 3, weight: 0.25, category: 'Consumível', slot: '', attuned: false, notes: 'Recupera 2d4+2 PV.' }
+            ]
+          },
+          {
+            id: 'waatrox',
+            name: 'Waatrox',
+            role: 'Guerreiro',
+            size: 'Médio',
+            strMod: 4,
+            conMod: 3,
+            coins: { po: 18, pp: 20, pc: 15 },
+            slots: { weapon1: 'w1', weapon2: 'w2', head: null, chest: 'w3', legs: null, boots: null },
+            items: [
+              { id: 'w1', name: 'Espada Longa', qty: 1, weight: 1.5, category: 'Arma', slot: 'weapon', attuned: false, notes: '1d8/1d10 cortante.' },
+              { id: 'w2', name: 'Escudo de Aço', qty: 1, weight: 3, category: 'Arma', slot: 'weapon', attuned: false, notes: '+2 CA.' },
+              { id: 'w3', name: 'Cota de Malha', qty: 1, weight: 27, category: 'Armadura', slot: 'chest', attuned: false, notes: 'CA 16.' }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  let state = carregarEstadoLocal(DEFAULT_STATE);
+  let activeCampaignId = null;
+  let activeCharId = null;
+  let activeTab = 'inventory';
+  let dmMode = false;
+
+  if (localStorage.getItem(THEME_KEY) === 'light') {
+    document.body.classList.add('light');
+    document.getElementById('btnTheme').textContent = '🌙';
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+    });
+  }
+
+  function salvarEstadoLocal(dados) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(dados));
+    } catch (e) {
+      showToast('Espaço local cheio. Exporte um backup JSON.');
+    }
+  }
+
+  function carregarEstadoLocal(padrao) {
+    try {
+      const s = localStorage.getItem(STORAGE_KEY);
+      if (!s) return structuredClone(padrao);
+      const parsed = JSON.parse(s);
+      if (parsed && Array.isArray(parsed.campaigns)) return parsed;
+      return structuredClone(padrao);
+    } catch {
+      return structuredClone(padrao);
+    }
+  }
+
+  function persist() { salvarEstadoLocal(state); }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('hidden');
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2400);
+  }
+
+  function toggleTheme() {
+    const isLight = document.body.classList.toggle('light');
+    localStorage.setItem(THEME_KEY, isLight ? 'light' : 'dark');
+    document.getElementById('btnTheme').textContent = isLight ? '🌙' : '☀️';
+  }
+
+  function uid(prefix = 'id') {
+    return prefix + '_' + Math.random().toString(36).slice(2, 9);
+  }
+
+  function getCampaign() {
+    return state.campaigns.find(c => c.id === activeCampaignId) || null;
+  }
+
+  function getChar() {
+    const c = getCampaign();
+    if (!c) return null;
+    return c.characters.find(ch => ch.id === activeCharId) || c.characters[0] || null;
+  }
+
+  function calcMaxWeight(campaign, ch) {
+    if (campaign.weightMode === 'casual') return null;
+    let base = 40;
+    if (campaign.weightRules.strMod) base += (ch.strMod * 10);
+    if (campaign.weightRules.conMod) base += (ch.conMod * 5);
+    if (base < 10) base = 10;
+    if (campaign.weightRules.size) base *= (SIZE_MULT[ch.size] || 1);
+    return Math.round(base * 10) / 10;
+  }
+
+  function calcCurrentWeight(ch) {
+    return Math.round(ch.items.reduce((sum, it) => sum + (Number(it.weight) || 0) * (Number(it.qty) || 1), 0) * 100) / 100;
+  }
+
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, s => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[s]));
+  }
+
+  function goHome() {
+    activeCampaignId = null;
+    activeCharId = null;
+    dmMode = false;
+    render();
+  }
+
+  function enterCampaign(campId, charId = null, asDm = false) {
+    activeCampaignId = campId;
+    const camp = getCampaign();
+    activeCharId = charId || (camp.characters[0]?.id || null);
+    dmMode = asDm;
+    activeTab = 'inventory';
+    render();
+  }
+
+  function toggleDmMode() {
+    dmMode = !dmMode;
+    showToast(dmMode ? 'Modo Mestre ativado' : 'Modo Jogador ativado');
+    render();
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    document.getElementById('tabInv').classList.toggle('active', tab === 'inventory');
+    document.getElementById('tabChest').classList.toggle('active', tab === 'chest');
+    render();
+  }
+
+  function exportJSON() {
+    const data = JSON.stringify(state, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `inventario-dnd-backup-${new Date().toISOString().slice(0,10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Backup JSON exportado!');
+  }
+
+  function importJSON(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        if (!parsed || !Array.isArray(parsed.campaigns)) throw new Error();
+        if (!confirm('Substituir os dados atuais pelo backup selecionado?')) return;
+        state = parsed;
+        persist();
+        goHome();
+        showToast('Backup importado com sucesso!');
+      } catch {
+        alert('Arquivo JSON inválido.');
+      } finally {
+        event.target.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function copyInviteLink(campId) {
+    const url = `${location.origin}${location.pathname}?sala=${encodeURIComponent(campId)}`;
+    navigator.clipboard?.writeText(url).then(
+      () => showToast('Link de convite copiado!'),
+      () => prompt('Copie o link de convite:', url)
+    );
+  }
+
+  function render() {
+    const main = document.getElementById('mainContent');
+    const bottomNav = document.getElementById('bottomNav');
+    const btnHome = document.getElementById('btnHome');
+    const btnDmToggle = document.getElementById('btnDmToggle');
+    const title = document.getElementById('headerTitle');
+
+    const camp = getCampaign();
+    if (!camp) {
+      btnHome.classList.add('hidden');
+      btnDmToggle.classList.add('hidden');
+      bottomNav.classList.add('hidden');
+      title.textContent = 'D&D 5.5 • Inventário';
+      main.innerHTML = renderHome();
+      return;
+    }
+
+    btnHome.classList.remove('hidden');
+    btnDmToggle.classList.remove('hidden');
+    btnDmToggle.textContent = dmMode ? '👑 Mestre: ON' : '👑 Mestre';
+    btnDmToggle.classList.toggle('primary', dmMode);
+    bottomNav.classList.remove('hidden');
+    title.textContent = camp.name;
+
+    if (activeTab === 'inventory') {
+      main.innerHTML = renderInventory(camp);
+    } else {
+      main.innerHTML = renderChest(camp);
+    }
+  }
+
+  function renderHome() {
+    let cards = state.campaigns.map(c => {
+      const modeLabel = c.weightMode === 'casual' ? 'Casual (sem limite)' : 'Realista (com regras)';
+      const charsHtml = c.characters.map(ch => `
+        <button class="sm" onclick="enterCampaign('${c.id}', '${ch.id}', false)">
+          🧙 ${esc(ch.name)}
+        </button>
+      `).join('');
+      return `
+        <div class="card">
+          <div class="row-between">
+            <div>
+              <div style="font-weight:800;font-size:15px;">${esc(c.name)}</div>
+              <div class="muted">${modeLabel}</div>
+            </div>
+            <button class="sm" onclick="copyInviteLink('${c.id}')">🔗 Link</button>
+          </div>
+          <div class="row wrap" style="margin-top:10px;">
+            ${charsHtml || '<span class="muted">Nenhum personagem ainda.</span>'}
+            <button class="sm primary" onclick="openNewCharModal('${c.id}')">+ Personagem</button>
+            <button class="sm" onclick="enterCampaign('${c.id}', null, true)">👑 Entrar como Mestre</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <div style="font-weight:800;font-size:16px;">Suas Campanhas</div>
+            <div class="muted">Dados salvos localmente neste celular.</div>
+          </div>
+          <button class="primary sm" onclick="openNewCampaignModal()">+ Campanha</button>
+        </div>
+      </div>
+      ${cards}
+      <div class="card">
+        <div class="card-title">Backup &amp; Restauração</div>
+        <div class="row wrap">
+          <button onclick="exportJSON()" style="flex:1;">📥 Exportar JSON</button>
+          <label class="btn-label" style="flex:1;">
+            📤 Importar JSON
+            <input type="file" accept="application/json,.json" onchange="importJSON(event)" style="display:none;" />
+          </label>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderInventory(camp) {
+    const ch = getChar();
+    if (!ch) {
+      return `<div class="card"><div class="muted">Nenhum personagem nesta campanha.</div>
+        <button class="primary" style="margin-top:10px;" onclick="openNewCharModal('${camp.id}')">+ Criar Personagem</button></div>`;
+    }
+
+    const curW = calcCurrentWeight(ch);
+    const maxW = calcMaxWeight(camp, ch);
+    const pct = maxW ? Math.min(100, Math.round((curW / maxW) * 100)) : 0;
+    const overloaded = maxW !== null && curW > maxW;
+
+    const attunedItems = ch.items.filter(i => i.attuned);
+    const slotDefs = [
+      { key: 'weapon1', label: 'Arma 1' },
+      { key: 'weapon2', label: 'Arma 2' },
+      { key: 'head', label: 'Cabeça' },
+      { key: 'chest', label: 'Peitoral' },
+      { key: 'legs', label: 'Calças' },
+      { key: 'boots', label: 'Botas' }
+    ];
+
+    const charSwitcher = dmMode ? `
+      <div class="card">
+        <div class="card-title"><span>👑 Visão do Mestre — Jogadores</span>
+          <button class="sm" onclick="openNewCharModal('${camp.id}')">+ Novo</button></div>
+        <div class="row wrap">
+          ${camp.characters.map(p => `
+            <button class="sm ${p.id === ch.id ? 'primary' : ''}" onclick="activeCharId='${p.id}';render();">
+              ${esc(p.name)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const slotsHtml = slotDefs.map(s => {
+      const item = ch.items.find(i => i.id === ch.slots[s.key]);
+      return `
+        <div class="slot ${item ? 'filled' : ''}" onclick="${item ? `openItemModal('${item.id}')` : `showToast('Toque em um item abaixo para equipar')`}">
+          <small>${s.label}</small>
+          <strong>${item ? esc(item.name) : 'Vazio'}</strong>
+        </div>
+      `;
+    }).join('');
+
+    const itemsHtml = ch.items.length
+      ? ch.items.map(it => `
+        <div class="item-row" onclick="openItemModal('${it.id}')">
+          <div class="item-info">
+            <div class="item-name">
+              <span>${esc(it.name)}</span>
+              ${it.attuned ? '<span class="badge info">Sintonizado</span>' : ''}
+              ${Object.values(ch.slots).includes(it.id) ? '<span class="badge success">Equipado</span>' : ''}
+            </div>
+            <div class="item-meta">Qtd: ${it.qty} • ${(Number(it.weight)*Number(it.qty)).toFixed(2)} kg • ${esc(it.category)}</div>
+          </div>
+          <span class="muted">›</span>
+        </div>
+      `).join('')
+      : '<div class="muted">Mochila vazia. Toque em "+ Item" para adicionar.</div>';
+
+    return `
+      ${charSwitcher}
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <div style="font-weight:800;font-size:17px;">${esc(ch.name)}</div>
+            <div class="muted">${esc(ch.role)} • ${esc(ch.size)} • FOR ${ch.strMod >= 0 ? '+' : ''}${ch.strMod} • CON ${ch.conMod >= 0 ? '+' : ''}${ch.conMod}</div>
+          </div>
+          <button class="sm" onclick="openEditCharModal()">Editar</button>
+        </div>
+        ${maxW !== null ? `
+          <div style="margin-top:10px;">
+            <div class="row-between" style="font-size:12px;">
+              <span>Peso: <strong>${curW} kg</strong> / ${maxW} kg</span>
+              ${overloaded ? '<span class="badge danger">Sobrecarregado</span>' : `<span class="badge success">${pct}%</span>`}
+            </div>
+            <div class="progress"><div style="width:${pct}%;background:${overloaded ? 'var(--danger)' : 'var(--success)'};"></div></div>
+          </div>
+        ` : `<div class="muted" style="margin-top:8px;">Modo Casual: peso atual <strong>${curW} kg</strong> (sem limite).</div>`}
+      </div>
+
+      <div class="card">
+        <div class="card-title">Equipamentos</div>
+        <div class="grid-2">${slotsHtml}</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Bolsa de Moedas</div>
+        <div class="grid-3">
+          <div class="coin-box"><label>PO (Ouro)</label><input type="number" min="0" value="${ch.coins.po}" onchange="updateCoin('po', this.value)" /></div>
+          <div class="coin-box"><label>PP (Prata)</label><input type="number" min="0" value="${ch.coins.pp}" onchange="updateCoin('pp', this.value)" /></div>
+          <div class="coin-box"><label>PC (Cobre)</label><input type="number" min="0" value="${ch.coins.pc}" onchange="updateCoin('pc', this.value)" /></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Sintonizados</span><span class="badge info">${attunedItems.length}/3</span></div>
+        ${attunedItems.length
+          ? attunedItems.map(i => `<div class="row-between" style="padding:4px 0;font-size:13px;"><span>✨ ${esc(i.name)}</span><button class="sm" onclick="openItemModal('${i.id}')">Ver</button></div>`).join('')
+          : '<div class="muted">Nenhum item sintonizado.</div>'}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Itens na Mochila (${ch.items.length})</span><button class="sm primary" onclick="openAddItemModal('char')">+ Item</button></div>
+        ${itemsHtml}
+      </div>
+    `;
+  }
+
+  function renderChest(camp) {
+    const ch = getChar();
+    const itemsHtml = camp.chestItems.length
+      ? camp.chestItems.map(it => `
+        <div class="item-row" onclick="openChestItemModal('${it.id}')">
+          <div class="item-info">
+            <div class="item-name">${esc(it.name)}</div>
+            <div class="item-meta">Qtd: ${it.qty} • ${(Number(it.weight)*Number(it.qty)).toFixed(2)} kg • ${esc(it.category)}</div>
+          </div>
+          <span class="muted">›</span>
+        </div>
+      `).join('')
+      : '<div class="muted">O baú do grupo está vazio.</div>';
+
+    return `
+      <div class="card">
+        <div class="card-title">Moedas do Baú Coletivo</div>
+        <div class="grid-3">
+          <div class="coin-box"><label>PO</label><input type="number" min="0" value="${camp.chestCoins.po}" onchange="updateChestCoin('po', this.value)" /></div>
+          <div class="coin-box"><label>PP</label><input type="number" min="0" value="${camp.chestCoins.pp}" onchange="updateChestCoin('pp', this.value)" /></div>
+          <div class="coin-box"><label>PC</label><input type="number" min="0" value="${camp.chestCoins.pc}" onchange="updateChestCoin('pc', this.value)" /></div>
+        </div>
+        ${ch ? `<div class="muted" style="margin-top:8px;">Transferências de itens enviam para <strong>${esc(ch.name)}</strong>.</div>` : ''}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Itens no Baú (${camp.chestItems.length})</span><button class="sm primary" onclick="openAddItemModal('chest')">+ Item</button></div>
+        ${itemsHtml}
+      </div>
+    `;
+  }
+
+  function updateCoin(type, val) {
+    const ch = getChar();
+    if (!ch) return;
+    ch.coins[type] = Math.max(0, parseInt(val || 0, 10));
+    persist();
+  }
+
+  function updateChestCoin(type, val) {
+    const camp = getCampaign();
+    if (!camp) return;
+    camp.chestCoins[type] = Math.max(0, parseInt(val || 0, 10));
+    persist();
+  }
+
+  function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
+
+  function showModal(html) {
+    document.getElementById('modalRoot').innerHTML = `
+      <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+        <div class="modal">${html}</div>
+      </div>
+    `;
+  }
+
+  function openNewCampaignModal() {
+    showModal(`
+      <div class="row-between"><strong>Nova Campanha</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
+      <div><label class="field">Nome da Campanha</label><input id="ncName" placeholder="Ex: Maldição de Strahd" /></div>
+      <div>
+        <label class="field">Modo de Limite de Peso</label>
+        <select id="ncMode" onchange="document.getElementById('ncRulesBox').classList.toggle('hidden', this.value!=='realista')">
+          <option value="realista">Realista (Limite condicional)</option>
+          <option value="casual">Casual (Sem limite de peso)</option>
+        </select>
+      </div>
+      <div id="ncRulesBox" style="display:flex;flex-direction:column;gap:6px;">
+        <div class="switch-row"><span>Considerar Tamanho</span><input type="checkbox" id="ncSize" checked /></div>
+        <div class="switch-row"><span>Considerar Mod. Constituição</span><input type="checkbox" id="ncCon" checked /></div>
+        <div class="switch-row"><span>Considerar Mod. Força</span><input type="checkbox" id="ncStr" checked /></div>
+      </div>
+      <button class="primary" onclick="createCampaign()">Criar Campanha</button>
+    `);
+  }
+
+  function createCampaign() {
+    const name = document.getElementById('ncName').value.trim();
+    if (!name) return alert('Informe o nome da campanha.');
+    const mode = document.getElementById('ncMode').value;
+    const camp = {
+      id: uid('camp'),
+      name,
+      weightMode: mode,
+      weightRules: {
+        size: document.getElementById('ncSize').checked,
+        conMod: document.getElementById('ncCon').checked,
+        strMod: document.getElementById('ncStr').checked
+      },
+      chestCoins: { po: 0, pp: 0, pc: 0 },
+      chestItems: [],
+      characters: []
+    };
+    state.campaigns.push(camp);
+    persist();
+    closeModal();
+    render();
+    showToast('Campanha criada!');
+  }
+
+  function openNewCharModal(campId) {
+    showModal(`
+      <div class="row-between"><strong>Novo Personagem</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
+      <div><label class="field">Nome</label><input id="chName" placeholder="Ex: Eldrin" /></div>
+      <div class="grid-2">
+        <div><label class="field">Classe/Papel</label><input id="chRole" placeholder="Ex: Ladino" /></div>
+        <div><label class="field">Tamanho</label>
+          <select id="chSize"><option>Miúdo</option><option>Pequeno</option><option selected>Médio</option><option>Grande</option><option>Enorme</option></select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div><label class="field">Mod. Força</label><input id="chStr" type="number" value="0" /></div>
+        <div><label class="field">Mod. Constituição</label><input id="chCon" type="number" value="0" /></div>
+      </div>
+      <button class="primary" onclick="createChar('${campId}')">Criar Personagem</button>
+    `);
+  }
+
+  function createChar(campId) {
+    const name = document.getElementById('chName').value.trim();
+    if (!name) return alert('Informe o nome do personagem.');
+    const camp = state.campaigns.find(c => c.id === campId);
+    if (!camp) return;
+    const ch = {
+      id: uid('ch'),
+      name,
+      role: document.getElementById('chRole').value.trim() || 'Aventureiro',
+      size: document.getElementById('chSize').value,
+      strMod: parseInt(document.getElementById('chStr').value || 0, 10),
+      conMod: parseInt(document.getElementById('chCon').value || 0, 10),
+      coins: { po: 0, pp: 0, pc: 0 },
+      slots: { weapon1: null, weapon2: null, head: null, chest: null, legs: null, boots: null },
+      items: []
+    };
+    camp.characters.push(ch);
+    persist();
+    closeModal();
+    enterCampaign(campId, ch.id, false);
+    showToast('Personagem criado!');
+  }
+
+  function openEditCharModal() {
+    const ch = getChar();
+    if (!ch) return;
+    showModal(`
+      <div class="row-between"><strong>Editar Personagem</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
+      <div><label class="field">Nome</label><input id="ecName" value="${esc(ch.name)}" /></div>
+      <div class="grid-2">
+        <div><label class="field">Classe/Papel</label><input id="ecRole" value="${esc(ch.role)}" /></div>
+        <div><label class="field">Tamanho</label>
+          <select id="ecSize">
+            ${['Miúdo','Pequeno','Médio','Grande','Enorme'].map(s => `<option ${ch.size===s?'selected':''}>${s}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div><label class="field">Mod. Força</label><input id="ecStr" type="number" value="${ch.strMod}" /></div>
+        <div><label class="field">Mod. Constituição</label><input id="ecCon" type="number" value="${ch.conMod}" /></div>
+      </div>
+      <button class="primary" onclick="saveEditChar()">Salvar</button>
+    `);
+  }
+
+  function saveEditChar() {
+    const ch = getChar();
+    if (!ch) return;
+    ch.name = document.getElementById('ecName').value.trim() || ch.name;
+    ch.role = document.getElementById('ecRole').value.trim() || ch.role;
+    ch.size = document.getElementById('ecSize').value;
+    ch.strMod = parseInt(document.getElementById('ecStr').value || 0, 10);
+    ch.conMod = parseInt(document.getElementById('ecCon').value || 0, 10);
+    persist();
+    closeModal();
+    render();
+    showToast('Personagem atualizado!');
+  }
+
+  function openAddItemModal(target) {
+    showModal(`
+      <div class="row-between"><strong>Adicionar Item (${target === 'chest' ? 'Baú' : 'Mochila'})</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
+      <div><label class="field">Nome do Item</label><input id="aiName" placeholder="Ex: Adaga Élfica" /></div>
+      <div class="grid-3">
+        <div><label class="field">Qtd</label><input id="aiQty" type="number" min="1" value="1" /></div>
+        <div><label class="field">Peso (kg)</label><input id="aiWeight" type="number" step="0.1" min="0" value="1" /></div>
+        <div><label class="field">Categoria</label>
+          <select id="aiCat"><option>Equipamento</option><option>Arma</option><option>Armadura</option><option>Consumível</option><option>Item Mágico</option></select>
+        </div>
+      </div>
+      <div><label class="field">Observações</label><textarea id="aiNotes" rows="2"></textarea></div>
+      <button class="primary" onclick="addItem('${target}')">Adicionar</button>
+    `);
+  }
+
+  function addItem(target) {
+    const name = document.getElementById('aiName').value.trim();
+    if (!name) return alert('Informe o nome do item.');
+    const item = {
+      id: uid('it'),
+      name,
+      qty: Math.max(1, parseInt(document.getElementById('aiQty').value || 1, 10)),
+      weight: Math.max(0, parseFloat(document.getElementById('aiWeight').value || 0)),
+      category: document.getElementById('aiCat').value,
+      attuned: false,
+      notes: document.getElementById('aiNotes').value.trim()
+    };
+    if (target === 'chest') {
+      getCampaign().chestItems.push(item);
+    } else {
+      getChar().items.push(item);
+    }
+    persist();
+    closeModal();
+    render();
+    showToast('Item adicionado!');
+  }
+
+  function openItemModal(itemId) {
+    const ch = getChar();
+    const it = ch.items.find(i => i.id === itemId);
+    if (!it) return;
+    const slotOpts = [
+      ['weapon1','Arma 1'],['weapon2','Arma 2'],['head','Cabeça'],['chest','Peitoral'],['legs','Calças'],['boots','Botas']
+    ].map(([k,l]) => `<button class="sm ${ch.slots[k]===it.id?'primary':''}" onclick="toggleSlot('${k}','${it.id}')">${l}</button>`).join('');
+
+    showModal(`
+      <div class="row-between"><strong>${esc(it.name)}</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
+      <div class="muted">${esc(it.category)} • ${it.weight} kg un.</div>
+      ${it.notes ? `<div style="font-size:13px;background:var(--surface-2);padding:8px;border-radius:8px;">${esc(it.notes)}</div>` : ''}
+      <div class="row-between">
+        <span>Quantidade: <strong>${it.qty}</strong></span>
+        <div class="row">
+          <button class="sm" onclick="changeQty('char','${it.id}',-1)">-</button>
+          <button class="sm" onclick="changeQty('char','${it.id}',1)">+</button>
+        </div>
+      </div>
+      <div class="switch-row">
+        <span>Sintonizado (máx 3)</span>
+        <input type="checkbox" ${it.attuned?'checked':''} onchange="toggleAttune('${it.id}', this.checked)" />
+      </div>
+      <div><label class="field">Equipar no slot:</label><div class="row wrap">${slotOpts}</div></div>
+      <div class="grid-2" style="margin-top:6px;">
+        <button onclick="moveToChest('${it.id}')">🧰 Enviar ao Baú</button>
+        <button class="danger" onclick="deleteItem('char','${it.id}')">🗑 Excluir</button>
+      </div>
+    `);
+  }
+
+  function openChestItemModal(itemId) {
+    const camp = getCampaign();
+    const ch = getChar();
+    const it = camp.chestItems.find(i => i.id === itemId);
+    if (!it) return;
+    showModal(`
+      <div class="row-between"><strong>${esc(it.name)}</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
+      <div class="muted">${esc(it.category)} • ${it.weight} kg un.</div>
+      ${it.notes ? `<div style="font-size:13px;background:var(--surface-2);padding:8px;border-radius:8px;">${esc(it.notes)}</div>` : ''}
+      <div class="row-between">
+        <span>Quantidade: <strong>${it.qty}</strong></span>
+        <div class="row">
+          <button class="sm" onclick="changeQty('chest','${it.id}',-1)">-</button>
+          <button class="sm" onclick="changeQty('chest','${it.id}',1)">+</button>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-top:6px;">
+        ${ch ? `<button class="primary" onclick="moveToChar('${it.id}')">🎒 Pegar (${esc(ch.name)})</button>` : '<div></div>'}
+        <button class="danger" onclick="deleteItem('chest','${it.id}')">🗑 Excluir</button>
+      </div>
+    `);
+  }
+
+  function changeQty(where, id, delta) {
+    const list = where === 'chest' ? getCampaign().chestItems : getChar().items;
+    const it = list.find(i => i.id === id);
+    if (!it) return;
+    it.qty = Math.max(1, it.qty + delta);
+    persist();
+    where === 'chest' ? openChestItemModal(id) : openItemModal(id);
+    render();
+  }
+
+  function toggleAttune(id, checked) {
+    const ch = getChar();
+    const it = ch.items.find(i => i.id === id);
+    if (!it) return;
+    if (checked && ch.items.filter(i => i.attuned).length >= 3) {
+      alert('Limite máximo de 3 itens sintonizados.');
+      openItemModal(id);
+      return;
+    }
+    it.attuned = checked;
+    persist();
+    render();
+  }
+
+  function toggleSlot(slotKey, itemId) {
+    const ch = getChar();
+    if (ch.slots[slotKey] === itemId) {
+      ch.slots[slotKey] = null;
+    } else {
+      Object.keys(ch.slots).forEach(k => { if (ch.slots[k] === itemId) ch.slots[k] = null; });
+      ch.slots[slotKey] = itemId;
+    }
+    persist();
+    openItemModal(itemId);
+    render();
+  }
+
+  function moveToChest(itemId) {
+    const ch = getChar();
+    const camp = getCampaign();
+    const idx = ch.items.findIndex(i => i.id === itemId);
+    if (idx === -1) return;
+    const [it] = ch.items.splice(idx, 1);
+    it.attuned = false;
+    Object.keys(ch.slots).forEach(k => { if (ch.slots[k] === itemId) ch.slots[k] = null; });
+    camp.chestItems.push(it);
+    persist();
+    closeModal();
+    render();
+    showToast('Enviado ao Baú do Grupo!');
+  }
+
+  function moveToChar(itemId) {
+    const ch = getChar();
+    const camp = getCampaign();
+    const idx = camp.chestItems.findIndex(i => i.id === itemId);
+    if (idx === -1 || !ch) return;
+    const [it] = camp.chestItems.splice(idx, 1);
+    ch.items.push(it);
+    persist();
+    closeModal();
+    render();
+    showToast(`Enviado para ${ch.name}!`);
+  }
+
+  function deleteItem(where, itemId) {
+    if (!confirm('Excluir este item?')) return;
+    if (where === 'chest') {
+      const camp = getCampaign();
+      camp.chestItems = camp.chestItems.filter(i => i.id !== itemId);
+    } else {
+      const ch = getChar();
+      ch.items = ch.items.filter(i => i.id !== itemId);
+      Object.keys(ch.slots).forEach(k => { if (ch.slots[k] === itemId) ch.slots[k] = null; });
+    }
+    persist();
+    closeModal();
+    render();
+    showToast('Item removido.');
+  }
+
+  render();
+</script>
+</body>
+</html>
