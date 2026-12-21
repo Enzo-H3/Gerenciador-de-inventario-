@@ -10,6 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Inventário D&D" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #0b1120;
@@ -97,6 +98,7 @@
       transition: opacity 0.15s, transform 0.08s;
     }
     button:active, .btn-label:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.primary {
       background: var(--accent);
       color: #0b1120;
@@ -131,6 +133,8 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
     }
     .row { display: flex; align-items: center; gap: 8px; }
     .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -193,14 +197,39 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 10px;
+      gap: 10px;
+      padding: 9px 10px;
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 11px;
       cursor: pointer;
     }
     .item-row + .item-row { margin-top: 8px; }
+    .item-thumb {
+      width: 40px;
+      height: 40px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .item-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .item-thumb-lg {
+      width: 72px;
+      height: 72px;
+      border-radius: 12px;
+      font-size: 32px;
+    }
     .item-info { min-width: 0; flex: 1; }
     .item-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .item-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
@@ -228,11 +257,7 @@
       gap: 8px;
       z-index: 25;
     }
-    nav.tabs button {
-      padding: 10px;
-      border-radius: 12px;
-      font-size: 13px;
-    }
+    nav.tabs button { padding: 10px; border-radius: 12px; font-size: 13px; }
     nav.tabs button.active {
       background: var(--accent);
       color: #0b1120;
@@ -290,7 +315,17 @@
       font-weight: 700;
       z-index: 60;
       box-shadow: var(--shadow);
+      max-width: 90%;
+      text-align: center;
     }
+    .sync-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--success);
+      display: inline-block;
+    }
+    .sync-dot.off { background: var(--danger); }
   </style>
 </head>
 <body>
@@ -301,12 +336,17 @@
       <h1 id="headerTitle">D&amp;D 5.5 • Inventário</h1>
     </div>
     <div class="header-actions">
+      <span id="syncDot" class="sync-dot off" title="Status da sincronização"></span>
       <button id="btnDmToggle" class="sm hidden" onclick="toggleDmMode()">👑 Mestre</button>
       <button class="sm" onclick="toggleTheme()" id="btnTheme" title="Alternar tema">☀️</button>
     </div>
   </header>
 
-  <main id="mainContent"></main>
+  <main id="mainContent">
+    <div class="card" style="text-align:center;">
+      <div class="muted">Conectando ao Supabase...</div>
+    </div>
+  </main>
 
   <nav class="tabs hidden" id="bottomNav">
     <button id="tabInv" class="active" onclick="switchTab('inventory')">🎒 Inventário</button>
@@ -318,8 +358,24 @@
 <div id="toast" class="toast hidden"></div>
 
 <script>
-  const STORAGE_KEY = 'dnd55_inventario_pwa_v2';
+  // Configuração Supabase
+  const SUPABASE_URL = 'https://owkhgizoxisnzkvdkzno.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_-juaWLW7fyh-FgN5opB6Kg_qZEbjSj5';
+  const STORAGE_BUCKET = 'item-images';
+
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
   const THEME_KEY = 'dnd55_inventario_theme_v1';
+  const BACKUP_KEY = 'dnd55_inventario_pwa_v4_cache';
+
+  const CATEGORIES = ['Armadura', 'Equipamento', 'Arma', 'Consumível', 'Item geral'];
+  const CATEGORY_ICONS = {
+    'Armadura': '🛡️',
+    'Equipamento': '🎒',
+    'Arma': '⚔️',
+    'Consumível': '🧪',
+    'Item geral': '📦'
+  };
 
   const SIZE_MULT = {
     'Miúdo': 0.5,
@@ -330,15 +386,16 @@
     'Imenso': 8
   };
 
-  const DEFAULT_STATE = {
-    campaigns: []
-  };
-
-  let state = carregarEstadoLocal(DEFAULT_STATE);
+  let currentUser = null;
+  let state = { campaigns: [] };
   let activeCampaignId = null;
   let activeCharId = null;
   let activeTab = 'inventory';
   let dmMode = false;
+  let clipboardItem = null;
+  let pendingImageBlob = null;
+  let pendingImagePreview = null;
+  let realtimeChannel = null;
 
   if (localStorage.getItem(THEME_KEY) === 'light') {
     document.body.classList.add('light');
@@ -351,34 +408,17 @@
     });
   }
 
-  function salvarEstadoLocal(dados) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(dados));
-    } catch (e) {
-      showToast('Espaço local cheio. Exporte um backup JSON.');
-    }
-  }
-
-  function carregarEstadoLocal(padrao) {
-    try {
-      const s = localStorage.getItem(STORAGE_KEY);
-      if (!s) return structuredClone(padrao);
-      const parsed = JSON.parse(s);
-      if (parsed && Array.isArray(parsed.campaigns)) return parsed;
-      return structuredClone(padrao);
-    } catch {
-      return structuredClone(padrao);
-    }
-  }
-
-  function persist() { salvarEstadoLocal(state); }
-
   function showToast(msg) {
     const t = document.getElementById('toast');
     t.textContent = msg;
     t.classList.remove('hidden');
     clearTimeout(window._toastTimer);
-    window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2400);
+    window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+  }
+
+  function setOnlineStatus(ok) {
+    const dot = document.getElementById('syncDot');
+    if (dot) dot.classList.toggle('off', !ok);
   }
 
   function toggleTheme() {
@@ -387,8 +427,10 @@
     document.getElementById('btnTheme').textContent = isLight ? '🌙' : '☀️';
   }
 
-  function uid(prefix = 'id') {
-    return prefix + '_' + Math.random().toString(36).slice(2, 9);
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, s => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+    }[s]));
   }
 
   function getCampaign() {
@@ -401,13 +443,22 @@
     return c.characters.find(ch => ch.id === activeCharId) || c.characters[0] || null;
   }
 
+  function isDmOf(camp) {
+    return !!(camp && currentUser && camp.ownerId === currentUser.id);
+  }
+
+  function canEditChar(camp, ch) {
+    if (!camp || !ch || !currentUser) return false;
+    return isDmOf(camp) || ch.ownerId === currentUser.id;
+  }
+
   function calcMaxWeight(campaign, ch) {
     if (campaign.weightMode === 'casual') return null;
     let base = 40;
-    if (campaign.weightRules.strMod) base += (ch.strMod * 10);
-    if (campaign.weightRules.conMod) base += (ch.conMod * 5);
+    if (campaign.weightRules?.strMod) base += (ch.strMod * 10);
+    if (campaign.weightRules?.conMod) base += (ch.conMod * 5);
     if (base < 10) base = 10;
-    if (campaign.weightRules.size) base *= (SIZE_MULT[ch.size] || 1);
+    if (campaign.weightRules?.size) base *= (SIZE_MULT[ch.size] || 1);
     return Math.round(base * 10) / 10;
   }
 
@@ -415,12 +466,225 @@
     return Math.round(ch.items.reduce((sum, it) => sum + (Number(it.weight) || 0) * (Number(it.qty) || 1), 0) * 100) / 100;
   }
 
-  function esc(str) {
-    return String(str ?? '').replace(/[&<>"']/g, s => ({
-      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-    }[s]));
+  function itemThumbHtml(it, large = false) {
+    const cls = large ? 'item-thumb item-thumb-lg' : 'item-thumb';
+    if (it.image_url) {
+      return `<div class="${cls}"><img src="${esc(it.image_url)}" alt="${esc(it.name)}" /></div>`;
+    }
+    const icon = CATEGORY_ICONS[it.category] || '📦';
+    return `<div class="${cls}">${icon}</div>`;
   }
 
+  function compressImageToBlob(file, maxSize = 360, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          let w = img.width, h = img.height;
+          if (w > h) {
+            if (w > maxSize) { h = Math.round(h * maxSize / w); w = maxSize; }
+          } else {
+            if (h > maxSize) { w = Math.round(w * maxSize / h); h = maxSize; }
+          }
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          canvas.toBlob(blob => {
+            if (!blob) return reject(new Error('Falha ao comprimir imagem'));
+            resolve({ blob, dataUrl: canvas.toDataURL('image/jpeg', quality) });
+          }, 'image/jpeg', quality);
+        };
+        img.onerror = reject;
+        img.src = e.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function handleImageSelect(event, previewId) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    compressImageToBlob(file).then(({ blob, dataUrl }) => {
+      pendingImageBlob = blob;
+      pendingImagePreview = dataUrl;
+      const box = document.getElementById(previewId);
+      if (box) box.innerHTML = `<img src="${dataUrl}" alt="Prévia" style="width:100%;height:100%;object-fit:cover;" />`;
+      showToast('Imagem pronta para envio!');
+    }).catch(() => alert('Não foi possível processar a imagem.'));
+  }
+
+  function clearPendingImage(previewId, catSelectId) {
+    pendingImageBlob = null;
+    pendingImagePreview = null;
+    const box = document.getElementById(previewId);
+    const cat = document.getElementById(catSelectId)?.value || 'Item geral';
+    if (box) box.textContent = CATEGORY_ICONS[cat] || '📦';
+  }
+
+  async function uploadItemImage(campaignId, blob) {
+    if (!blob) return null;
+    const fileName = `${campaignId}/${Date.now()}_${Math.random().toString(36).slice(2,8)}.jpg`;
+    const { error } = await sb.storage
+      .from(STORAGE_BUCKET)
+      .upload(fileName, blob, { contentType: 'image/jpeg', upsert: true });
+    if (error) {
+      console.error('Erro no upload Storage:', error);
+      showToast('Aviso: imagem não enviada (' + error.message + ')');
+      return null;
+    }
+    const { data } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(fileName);
+    return data?.publicUrl || null;
+  }
+
+  // --- Autenticação & Carregamento ---
+  async function initApp() {
+    try {
+      const { data: { session } } = await sb.auth.getSession();
+      if (session?.user) {
+        currentUser = session.user;
+      } else {
+        // Login anônimo automático (habilite Anonymous Sign-Ins no Supabase)
+        const { data, error } = await sb.auth.signInAnonymously();
+        if (error) {
+          console.error('Auth error:', error);
+          setOnlineStatus(false);
+          renderAuthNotice(error.message);
+          return;
+        }
+        currentUser = data.user;
+      }
+
+      setOnlineStatus(true);
+      await loadAllData();
+      setupRealtime();
+
+      // Se veio por link ?sala=<id>
+      const params = new URLSearchParams(location.search);
+      const sala = params.get('sala');
+      if (sala && state.campaigns.some(c => c.id === sala)) {
+        activeCampaignId = sala;
+        const camp = getCampaign();
+        activeCharId = camp.characters[0]?.id || null;
+      }
+
+      render();
+    } catch (err) {
+      console.error(err);
+      setOnlineStatus(false);
+      renderAuthNotice(err.message || 'Erro ao conectar no Supabase.');
+    }
+  }
+
+  function renderAuthNotice(msg) {
+    const main = document.getElementById('mainContent');
+    main.innerHTML = `
+      <div class="card">
+        <div style="font-weight:800;font-size:15px;color:var(--danger);">Conexão / Login necessário</div>
+        <div class="muted" style="margin-top:6px;">Detalhe: ${esc(msg)}</div>
+        <div class="muted" style="margin-top:10px;">
+          Verifique no painel do Supabase:<br/>
+          <strong>Authentication → Sign In / Providers → Anonymous Sign-Ins</strong> e deixe ativado.<br/>
+          Depois recarregue esta página.
+        </div>
+        <button class="primary" style="margin-top:12px;width:100%;" onclick="location.reload()">Tentar novamente</button>
+      </div>
+    `;
+  }
+
+  async function loadAllData() {
+    const [campRes, charRes, itemRes] = await Promise.all([
+      sb.from('campaigns').select('*').order('created_at', { ascending: true }),
+      sb.from('characters').select('*'),
+      sb.from('items').select('*')
+    ]);
+
+    if (campRes.error) {
+      console.error(campRes.error);
+      setOnlineStatus(false);
+      const cached = localStorage.getItem(BACKUP_KEY);
+      if (cached) state = JSON.parse(cached);
+      return;
+    }
+
+    const campaigns = (campRes.data || []).map(c => ({
+      id: c.id,
+      name: c.name,
+      ownerId: c.owner_id,
+      weightMode: c.weight_mode || 'realista',
+      weightRules: c.weight_rules || { size: true, conMod: true, strMod: true },
+      chestCoins: c.chest_coins || { po: 0, pp: 0, pc: 0 },
+      chestItems: [],
+      characters: []
+    }));
+
+    const campMap = new Map(campaigns.map(c => [c.id, c]));
+
+    (charRes.data || []).forEach(ch => {
+      const camp = campMap.get(ch.campaign_id);
+      if (!camp) return;
+      camp.characters.push({
+        id: ch.id,
+        campaignId: ch.campaign_id,
+        ownerId: ch.owner_id,
+        name: ch.name,
+        role: ch.role || 'Aventureiro',
+        size: ch.size || 'Médio',
+        strMod: ch.str_mod || 0,
+        conMod: ch.con_mod || 0,
+        coins: ch.coins || { po: 0, pp: 0, pc: 0 },
+        slots: ch.slots || { weapon1: null, weapon2: null, head: null, chest: null, legs: null, boots: null },
+        items: []
+      });
+    });
+
+    (itemRes.data || []).forEach(it => {
+      const camp = campMap.get(it.campaign_id);
+      if (!camp) return;
+      const mapped = {
+        id: it.id,
+        campaignId: it.campaign_id,
+        characterId: it.character_id,
+        isChest: !!it.is_chest,
+        name: it.name,
+        qty: Number(it.qty) || 1,
+        weight: Number(it.weight) || 0,
+        category: it.category || 'Item geral',
+        attuned: !!it.attuned,
+        image_url: it.image_url || null,
+        notes: it.notes || ''
+      };
+      if (mapped.isChest) {
+        camp.chestItems.push(mapped);
+      } else {
+        const ch = camp.characters.find(p => p.id === mapped.characterId);
+        if (ch) ch.items.push(mapped);
+      }
+    });
+
+    state = { campaigns };
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(state));
+    setOnlineStatus(true);
+  }
+
+  function setupRealtime() {
+    if (realtimeChannel) sb.removeChannel(realtimeChannel);
+    realtimeChannel = sb
+      .channel('dnd55-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'campaigns' }, () => refresh())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'characters' }, () => refresh())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, () => refresh())
+      .subscribe();
+  }
+
+  async function refresh() {
+    await loadAllData();
+    render();
+  }
+
+  // --- Navegação ---
   function goHome() {
     activeCampaignId = null;
     activeCharId = null;
@@ -431,13 +695,16 @@
   function enterCampaign(campId, charId = null, asDm = false) {
     activeCampaignId = campId;
     const camp = getCampaign();
+    if (!camp) return;
     activeCharId = charId || (camp.characters[0]?.id || null);
-    dmMode = asDm;
+    dmMode = asDm && isDmOf(camp);
     activeTab = 'inventory';
     render();
   }
 
   function toggleDmMode() {
+    const camp = getCampaign();
+    if (!isDmOf(camp)) return showToast('Apenas o Mestre criador pode ativar este modo.');
     dmMode = !dmMode;
     showToast(dmMode ? 'Modo Mestre ativado' : 'Modo Jogador ativado');
     render();
@@ -464,28 +731,6 @@
     showToast('Backup JSON exportado!');
   }
 
-  function importJSON(event) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const parsed = JSON.parse(e.target.result);
-        if (!parsed || !Array.isArray(parsed.campaigns)) throw new Error();
-        if (!confirm('Substituir os dados atuais pelo backup selecionado?')) return;
-        state = parsed;
-        persist();
-        goHome();
-        showToast('Backup importado com sucesso!');
-      } catch {
-        alert('Arquivo JSON inválido.');
-      } finally {
-        event.target.value = '';
-      }
-    };
-    reader.readAsText(file);
-  }
-
   function copyInviteLink(campId) {
     const url = `${location.origin}${location.pathname}?sala=${encodeURIComponent(campId)}`;
     navigator.clipboard?.writeText(url).then(
@@ -494,6 +739,7 @@
     );
   }
 
+  // --- Renderização ---
   function render() {
     const main = document.getElementById('mainContent');
     const bottomNav = document.getElementById('bottomNav');
@@ -512,9 +758,13 @@
     }
 
     btnHome.classList.remove('hidden');
-    btnDmToggle.classList.remove('hidden');
-    btnDmToggle.textContent = dmMode ? '👑 Mestre: ON' : '👑 Mestre';
-    btnDmToggle.classList.toggle('primary', dmMode);
+    if (isDmOf(camp)) {
+      btnDmToggle.classList.remove('hidden');
+      btnDmToggle.textContent = dmMode ? '👑 Mestre: ON' : '👑 Mestre';
+      btnDmToggle.classList.toggle('primary', dmMode);
+    } else {
+      btnDmToggle.classList.add('hidden');
+    }
     bottomNav.classList.remove('hidden');
     title.textContent = camp.name;
 
@@ -528,6 +778,7 @@
   function renderHome() {
     let cards = state.campaigns.map(c => {
       const modeLabel = c.weightMode === 'casual' ? 'Casual (sem limite)' : 'Realista (com regras)';
+      const ownerBadge = isDmOf(c) ? '<span class="badge">Mestre</span>' : '<span class="badge info">Jogador</span>';
       const charsHtml = c.characters.map(ch => `
         <button class="sm" onclick="enterCampaign('${c.id}', '${ch.id}', false)">
           🧙 ${esc(ch.name)}
@@ -536,16 +787,22 @@
       return `
         <div class="card">
           <div class="row-between">
-            <div>
-              <div style="font-weight:800;font-size:15px;">${esc(c.name)}</div>
+            <div style="min-width:0;">
+              <div class="row" style="gap:6px;flex-wrap:wrap;">
+                <span style="font-weight:800;font-size:15px;">${esc(c.name)}</span>
+                ${ownerBadge}
+              </div>
               <div class="muted">${modeLabel}</div>
             </div>
-            <button class="sm" onclick="copyInviteLink('${c.id}')">🔗 Link</button>
+            <div class="row" style="gap:4px;">
+              <button class="sm" onclick="copyInviteLink('${c.id}')">🔗</button>
+              ${isDmOf(c) ? `<button class="sm danger" onclick="deleteCampaign('${c.id}')" title="Excluir campanha">🗑</button>` : ''}
+            </div>
           </div>
           <div class="row wrap" style="margin-top:10px;">
             ${charsHtml || '<span class="muted">Nenhum personagem ainda.</span>'}
             <button class="sm primary" onclick="openNewCharModal('${c.id}')">+ Personagem</button>
-            <button class="sm" onclick="enterCampaign('${c.id}', null, true)">👑 Entrar como Mestre</button>
+            ${isDmOf(c) ? `<button class="sm" onclick="enterCampaign('${c.id}', null, true)">👑 Entrar como Mestre</button>` : ''}
           </div>
         </div>
       `;
@@ -556,20 +813,17 @@
         <div class="row-between">
           <div>
             <div style="font-weight:800;font-size:16px;">Suas Campanhas</div>
-            <div class="muted">Dados salvos localmente neste celular.</div>
+            <div class="muted">Sincronizado em tempo real com Supabase.</div>
           </div>
           <button class="primary sm" onclick="openNewCampaignModal()">+ Campanha</button>
         </div>
       </div>
-      ${cards}
+      ${cards || `<div class="card" style="text-align:center;"><div class="muted">Nenhuma campanha criada ainda.</div></div>`}
       <div class="card">
-        <div class="card-title">Backup &amp; Restauração</div>
+        <div class="card-title">Backup</div>
         <div class="row wrap">
           <button onclick="exportJSON()" style="flex:1;">📥 Exportar JSON</button>
-          <label class="btn-label" style="flex:1;">
-            📤 Importar JSON
-            <input type="file" accept="application/json,.json" onchange="importJSON(event)" style="display:none;" />
-          </label>
+          <button onclick="refresh()" style="flex:1;">🔄 Atualizar</button>
         </div>
       </div>
     `;
@@ -582,6 +836,7 @@
         <button class="primary" style="margin-top:10px;" onclick="openNewCharModal('${camp.id}')">+ Criar Personagem</button></div>`;
     }
 
+    const editable = canEditChar(camp, ch);
     const curW = calcCurrentWeight(ch);
     const maxW = calcMaxWeight(camp, ch);
     const pct = maxW ? Math.min(100, Math.round((curW / maxW) * 100)) : 0;
@@ -597,9 +852,9 @@
       { key: 'boots', label: 'Botas' }
     ];
 
-    const charSwitcher = dmMode ? `
+    const charSwitcher = camp.characters.length > 1 || dmMode ? `
       <div class="card">
-        <div class="card-title"><span>👑 Visão do Mestre — Jogadores</span>
+        <div class="card-title"><span>${dmMode ? '👑 Visão do Mestre — Jogadores' : 'Personagens na Campanha'}</span>
           <button class="sm" onclick="openNewCharModal('${camp.id}')">+ Novo</button></div>
         <div class="row wrap">
           ${camp.characters.map(p => `
@@ -624,6 +879,7 @@
     const itemsHtml = ch.items.length
       ? ch.items.map(it => `
         <div class="item-row" onclick="openItemModal('${it.id}')">
+          ${itemThumbHtml(it)}
           <div class="item-info">
             <div class="item-name">
               <span>${esc(it.name)}</span>
@@ -637,15 +893,24 @@
       `).join('')
       : '<div class="muted">Mochila vazia. Toque em "+ Item" para adicionar.</div>';
 
+    const pasteBtn = (editable && clipboardItem)
+      ? `<button class="sm" onclick="pasteItem('char')">📋 Colar (${esc(clipboardItem.name)})</button>`
+      : '';
+
     return `
       ${charSwitcher}
       <div class="card">
         <div class="row-between">
           <div>
-            <div style="font-weight:800;font-size:17px;">${esc(ch.name)}</div>
+            <div style="font-weight:800;font-size:17px;">${esc(ch.name)} ${!editable ? '<span class="badge info">Somente leitura</span>' : ''}</div>
             <div class="muted">${esc(ch.role)} • ${esc(ch.size)} • FOR ${ch.strMod >= 0 ? '+' : ''}${ch.strMod} • CON ${ch.conMod >= 0 ? '+' : ''}${ch.conMod}</div>
           </div>
-          <button class="sm" onclick="openEditCharModal()">Editar</button>
+          ${editable ? `
+            <div class="row" style="gap:4px;">
+              <button class="sm" onclick="openEditCharModal()">Editar</button>
+              <button class="sm danger" onclick="deleteCharacter('${camp.id}','${ch.id}')" title="Excluir personagem">🗑</button>
+            </div>
+          ` : ''}
         </div>
         ${maxW !== null ? `
           <div style="margin-top:10px;">
@@ -666,9 +931,9 @@
       <div class="card">
         <div class="card-title">Bolsa de Moedas</div>
         <div class="grid-3">
-          <div class="coin-box"><label>PO (Ouro)</label><input type="number" min="0" value="${ch.coins.po}" onchange="updateCoin('po', this.value)" /></div>
-          <div class="coin-box"><label>PP (Prata)</label><input type="number" min="0" value="${ch.coins.pp}" onchange="updateCoin('pp', this.value)" /></div>
-          <div class="coin-box"><label>PC (Cobre)</label><input type="number" min="0" value="${ch.coins.pc}" onchange="updateCoin('pc', this.value)" /></div>
+          <div class="coin-box"><label>PO (Ouro)</label><input type="number" min="0" ${!editable?'disabled':''} value="${ch.coins.po}" onchange="updateCoin('po', this.value)" /></div>
+          <div class="coin-box"><label>PP (Prata)</label><input type="number" min="0" ${!editable?'disabled':''} value="${ch.coins.pp}" onchange="updateCoin('pp', this.value)" /></div>
+          <div class="coin-box"><label>PC (Cobre)</label><input type="number" min="0" ${!editable?'disabled':''} value="${ch.coins.pc}" onchange="updateCoin('pc', this.value)" /></div>
         </div>
       </div>
 
@@ -680,7 +945,13 @@
       </div>
 
       <div class="card">
-        <div class="card-title"><span>Itens na Mochila (${ch.items.length})</span><button class="sm primary" onclick="openAddItemModal('char')">+ Item</button></div>
+        <div class="card-title">
+          <span>Itens na Mochila (${ch.items.length})</span>
+          <div class="row" style="gap:4px;">
+            ${pasteBtn}
+            ${editable ? `<button class="sm primary" onclick="openAddItemModal('char')">+ Item</button>` : ''}
+          </div>
+        </div>
         ${itemsHtml}
       </div>
     `;
@@ -688,9 +959,11 @@
 
   function renderChest(camp) {
     const ch = getChar();
+    const isDm = isDmOf(camp);
     const itemsHtml = camp.chestItems.length
       ? camp.chestItems.map(it => `
         <div class="item-row" onclick="openChestItemModal('${it.id}')">
+          ${itemThumbHtml(it)}
           <div class="item-info">
             <div class="item-name">${esc(it.name)}</div>
             <div class="item-meta">Qtd: ${it.qty} • ${(Number(it.weight)*Number(it.qty)).toFixed(2)} kg • ${esc(it.category)}</div>
@@ -699,6 +972,10 @@
         </div>
       `).join('')
       : '<div class="muted">O baú do grupo está vazio.</div>';
+
+    const pasteBtn = clipboardItem
+      ? `<button class="sm" onclick="pasteItem('chest')">📋 Colar</button>`
+      : '';
 
     return `
       <div class="card">
@@ -712,27 +989,67 @@
       </div>
 
       <div class="card">
-        <div class="card-title"><span>Itens no Baú (${camp.chestItems.length})</span><button class="sm primary" onclick="openAddItemModal('chest')">+ Item</button></div>
+        <div class="card-title">
+          <span>Itens no Baú (${camp.chestItems.length})</span>
+          <div class="row" style="gap:4px;">
+            ${pasteBtn}
+            <button class="sm primary" onclick="openAddItemModal('chest')">+ Item</button>
+          </div>
+        </div>
         ${itemsHtml}
+        ${isDm && camp.characters.length ? `<div class="muted" style="margin-top:8px;">Dica: no modo Mestre, abra qualquer item para <strong>enviar cópia para todos</strong>.</div>` : ''}
       </div>
     `;
   }
 
-  function updateCoin(type, val) {
+  // --- CRUD Supabase ---
+  async function updateCoin(type, val) {
+    const camp = getCampaign();
     const ch = getChar();
-    if (!ch) return;
-    ch.coins[type] = Math.max(0, parseInt(val || 0, 10));
-    persist();
+    if (!ch || !canEditChar(camp, ch)) return;
+    const coins = { ...ch.coins, [type]: Math.max(0, parseInt(val || 0, 10)) };
+    ch.coins = coins;
+    const { error } = await sb.from('characters').update({ coins }).eq('id', ch.id);
+    if (error) showToast('Erro ao salvar moedas');
   }
 
-  function updateChestCoin(type, val) {
+  async function updateChestCoin(type, val) {
     const camp = getCampaign();
     if (!camp) return;
-    camp.chestCoins[type] = Math.max(0, parseInt(val || 0, 10));
-    persist();
+    const chestCoins = { ...camp.chestCoins, [type]: Math.max(0, parseInt(val || 0, 10)) };
+    camp.chestCoins = chestCoins;
+    const { error } = await sb.from('campaigns').update({ chest_coins: chestCoins }).eq('id', camp.id);
+    if (error) showToast('Apenas o Mestre pode alterar as moedas do baú.');
   }
 
-  function closeModal() { document.getElementById('modalRoot').innerHTML = ''; }
+  async function deleteCampaign(campId) {
+    const camp = state.campaigns.find(c => c.id === campId);
+    if (!camp || !isDmOf(camp)) return alert('Apenas o Mestre pode excluir a campanha.');
+    if (!confirm(`Excluir permanentemente a campanha "${camp.name}" e todos os seus personagens?`)) return;
+    const { error } = await sb.from('campaigns').delete().eq('id', campId);
+    if (error) return alert('Erro ao excluir campanha: ' + error.message);
+    await refresh();
+    goHome();
+    showToast('Campanha excluída.');
+  }
+
+  async function deleteCharacter(campId, charId) {
+    const camp = state.campaigns.find(c => c.id === campId);
+    const ch = camp?.characters.find(p => p.id === charId);
+    if (!ch || !canEditChar(camp, ch)) return alert('Você só pode excluir o próprio personagem.');
+    if (!confirm(`Excluir permanentemente o personagem "${ch.name}"?`)) return;
+    const { error } = await sb.from('characters').delete().eq('id', charId);
+    if (error) return alert('Erro ao excluir personagem: ' + error.message);
+    if (activeCharId === charId) activeCharId = null;
+    await refresh();
+    showToast('Personagem excluído.');
+  }
+
+  function closeModal() {
+    pendingImageBlob = null;
+    pendingImagePreview = null;
+    document.getElementById('modalRoot').innerHTML = '';
+  }
 
   function showModal(html) {
     document.getElementById('modalRoot').innerHTML = `
@@ -745,7 +1062,7 @@
   function openNewCampaignModal() {
     showModal(`
       <div class="row-between"><strong>Nova Campanha</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
-      <div><label class="field">Nome da Campanha</label><input id="ncName" placeholder="Ex: Maldição de Strahd" /></div>
+      <div><label class="field">Nome da Campanha</label><input id="ncName" placeholder="Ex: Vaeloria" /></div>
       <div>
         <label class="field">Modo de Limite de Peso</label>
         <select id="ncMode" onchange="document.getElementById('ncRulesBox').classList.toggle('hidden', this.value!=='realista')">
@@ -758,32 +1075,30 @@
         <div class="switch-row"><span>Considerar Mod. Constituição</span><input type="checkbox" id="ncCon" checked /></div>
         <div class="switch-row"><span>Considerar Mod. Força</span><input type="checkbox" id="ncStr" checked /></div>
       </div>
-      <button class="primary" onclick="createCampaign()">Criar Campanha</button>
+      <button class="primary" onclick="createCampaign()">Criar Campanha (como Mestre)</button>
     `);
   }
 
-  function createCampaign() {
+  async function createCampaign() {
     const name = document.getElementById('ncName').value.trim();
     if (!name) return alert('Informe o nome da campanha.');
-    const mode = document.getElementById('ncMode').value;
-    const camp = {
-      id: uid('camp'),
-      name,
-      weightMode: mode,
-      weightRules: {
-        size: document.getElementById('ncSize').checked,
-        conMod: document.getElementById('ncCon').checked,
-        strMod: document.getElementById('ncStr').checked
-      },
-      chestCoins: { po: 0, pp: 0, pc: 0 },
-      chestItems: [],
-      characters: []
+    const weightMode = document.getElementById('ncMode').value;
+    const weightRules = {
+      size: document.getElementById('ncSize').checked,
+      conMod: document.getElementById('ncCon').checked,
+      strMod: document.getElementById('ncStr').checked
     };
-    state.campaigns.push(camp);
-    persist();
+    const { error } = await sb.from('campaigns').insert({
+      name,
+      owner_id: currentUser.id,
+      weight_mode: weightMode,
+      weight_rules: weightRules,
+      chest_coins: { po: 0, pp: 0, pc: 0 }
+    });
+    if (error) return alert('Erro ao criar campanha: ' + error.message);
     closeModal();
-    render();
-    showToast('Campanha criada!');
+    await refresh();
+    showToast('Campanha criada! Você é o Mestre.');
   }
 
   function openNewCharModal(campId) {
@@ -804,32 +1119,31 @@
     `);
   }
 
-  function createChar(campId) {
+  async function createChar(campId) {
     const name = document.getElementById('chName').value.trim();
     if (!name) return alert('Informe o nome do personagem.');
-    const camp = state.campaigns.find(c => c.id === campId);
-    if (!camp) return;
-    const ch = {
-      id: uid('ch'),
+    const { data, error } = await sb.from('characters').insert({
+      campaign_id: campId,
+      owner_id: currentUser.id,
       name,
       role: document.getElementById('chRole').value.trim() || 'Aventureiro',
       size: document.getElementById('chSize').value,
-      strMod: parseInt(document.getElementById('chStr').value || 0, 10),
-      conMod: parseInt(document.getElementById('chCon').value || 0, 10),
+      str_mod: parseInt(document.getElementById('chStr').value || 0, 10),
+      con_mod: parseInt(document.getElementById('chCon').value || 0, 10),
       coins: { po: 0, pp: 0, pc: 0 },
-      slots: { weapon1: null, weapon2: null, head: null, chest: null, legs: null, boots: null },
-      items: []
-    };
-    camp.characters.push(ch);
-    persist();
+      slots: { weapon1: null, weapon2: null, head: null, chest: null, legs: null, boots: null }
+    }).select().single();
+    if (error) return alert('Erro ao criar personagem: ' + error.message);
     closeModal();
-    enterCampaign(campId, ch.id, false);
+    await loadAllData();
+    enterCampaign(campId, data.id, false);
     showToast('Personagem criado!');
   }
 
   function openEditCharModal() {
+    const camp = getCampaign();
     const ch = getChar();
-    if (!ch) return;
+    if (!ch || !canEditChar(camp, ch)) return;
     showModal(`
       <div class="row-between"><strong>Editar Personagem</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
       <div><label class="field">Nome</label><input id="ecName" value="${esc(ch.name)}" /></div>
@@ -849,87 +1163,198 @@
     `);
   }
 
-  function saveEditChar() {
+  async function saveEditChar() {
+    const camp = getCampaign();
     const ch = getChar();
-    if (!ch) return;
-    ch.name = document.getElementById('ecName').value.trim() || ch.name;
-    ch.role = document.getElementById('ecRole').value.trim() || ch.role;
-    ch.size = document.getElementById('ecSize').value;
-    ch.strMod = parseInt(document.getElementById('ecStr').value || 0, 10);
-    ch.conMod = parseInt(document.getElementById('ecCon').value || 0, 10);
-    persist();
+    if (!ch || !canEditChar(camp, ch)) return;
+    const { error } = await sb.from('characters').update({
+      name: document.getElementById('ecName').value.trim() || ch.name,
+      role: document.getElementById('ecRole').value.trim() || ch.role,
+      size: document.getElementById('ecSize').value,
+      str_mod: parseInt(document.getElementById('ecStr').value || 0, 10),
+      con_mod: parseInt(document.getElementById('ecCon').value || 0, 10)
+    }).eq('id', ch.id);
+    if (error) return alert('Erro ao salvar: ' + error.message);
     closeModal();
-    render();
+    await refresh();
     showToast('Personagem atualizado!');
   }
 
   function openAddItemModal(target) {
+    const camp = getCampaign();
+    if (target === 'char' && !canEditChar(camp, getChar())) return;
+    pendingImageBlob = null;
+    pendingImagePreview = null;
+    const catOpts = CATEGORIES.map(c => `<option value="${c}">${CATEGORY_ICONS[c]} ${c}</option>`).join('');
+    const sendAllRow = isDmOf(camp)
+      ? `<div class="switch-row"><span>📤 Enviar cópia para todos os jogadores</span><input type="checkbox" id="aiSendAll" /></div>`
+      : '';
+
     showModal(`
       <div class="row-between"><strong>Adicionar Item (${target === 'chest' ? 'Baú' : 'Mochila'})</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
-      <div><label class="field">Nome do Item</label><input id="aiName" placeholder="Ex: Adaga Élfica" /></div>
+      <div class="row" style="align-items:center;gap:12px;">
+        <div class="item-thumb item-thumb-lg" id="aiPreview">${CATEGORY_ICONS['Armadura']}</div>
+        <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+          <label class="btn-label sm">
+            🖼️ Enviar imagem
+            <input type="file" accept="image/*" style="display:none;" onchange="handleImageSelect(event,'aiPreview')" />
+          </label>
+          <button class="sm" type="button" onclick="clearPendingImage('aiPreview','aiCat')">Usar ícone genérico</button>
+        </div>
+      </div>
+      <div><label class="field">Nome do Item</label><input id="aiName" placeholder="Ex: Poção de Cura" /></div>
       <div class="grid-3">
         <div><label class="field">Qtd</label><input id="aiQty" type="number" min="1" value="1" /></div>
         <div><label class="field">Peso (kg)</label><input id="aiWeight" type="number" step="0.1" min="0" value="1" /></div>
         <div><label class="field">Categoria</label>
-          <select id="aiCat"><option>Equipamento</option><option>Arma</option><option>Armadura</option><option>Consumível</option><option>Item Mágico</option></select>
+          <select id="aiCat" onchange="if(!pendingImagePreview) document.getElementById('aiPreview').textContent = CATEGORY_ICONS[this.value] || '📦';">
+            ${catOpts}
+          </select>
         </div>
       </div>
       <div><label class="field">Observações</label><textarea id="aiNotes" rows="2"></textarea></div>
+      ${sendAllRow}
       <button class="primary" onclick="addItem('${target}')">Adicionar</button>
     `);
   }
 
-  function addItem(target) {
+  async function addItem(target) {
+    const camp = getCampaign();
     const name = document.getElementById('aiName').value.trim();
     if (!name) return alert('Informe o nome do item.');
-    const item = {
-      id: uid('it'),
+    const sendAll = document.getElementById('aiSendAll')?.checked;
+
+    showToast('Salvando...');
+    const imageUrl = pendingImageBlob ? await uploadItemImage(camp.id, pendingImageBlob) : null;
+
+    const base = {
+      campaign_id: camp.id,
       name,
       qty: Math.max(1, parseInt(document.getElementById('aiQty').value || 1, 10)),
       weight: Math.max(0, parseFloat(document.getElementById('aiWeight').value || 0)),
       category: document.getElementById('aiCat').value,
       attuned: false,
+      image_url: imageUrl,
       notes: document.getElementById('aiNotes').value.trim()
     };
-    if (target === 'chest') {
-      getCampaign().chestItems.push(item);
+
+    let res;
+    if (sendAll && isDmOf(camp)) {
+      const rows = camp.characters.map(p => ({ ...base, character_id: p.id, is_chest: false }));
+      res = await sb.from('items').insert(rows);
+    } else if (target === 'chest') {
+      res = await sb.from('items').insert({ ...base, character_id: null, is_chest: true });
     } else {
-      getChar().items.push(item);
+      res = await sb.from('items').insert({ ...base, character_id: getChar().id, is_chest: false });
     }
-    persist();
+
+    if (res.error) return alert('Erro ao salvar item: ' + res.error.message);
     closeModal();
+    await refresh();
+    showToast(sendAll ? 'Item enviado para todos!' : 'Item adicionado!');
+  }
+
+  function copyItem(item) {
+    clipboardItem = {
+      name: item.name,
+      qty: item.qty,
+      weight: item.weight,
+      category: item.category,
+      image_url: item.image_url || null,
+      notes: item.notes || ''
+    };
+    showToast(`"${item.name}" copiado! Abra outro perfil e toque em Colar.`);
     render();
-    showToast('Item adicionado!');
+  }
+
+  async function pasteItem(target) {
+    if (!clipboardItem) return;
+    const camp = getCampaign();
+    const row = {
+      campaign_id: camp.id,
+      character_id: target === 'chest' ? null : getChar().id,
+      is_chest: target === 'chest',
+      name: clipboardItem.name,
+      qty: clipboardItem.qty,
+      weight: clipboardItem.weight,
+      category: clipboardItem.category,
+      attuned: false,
+      image_url: clipboardItem.image_url || null,
+      notes: clipboardItem.notes || ''
+    };
+    const { error } = await sb.from('items').insert(row);
+    if (error) return alert('Erro ao colar item: ' + error.message);
+    await refresh();
+    showToast(`"${row.name}" colado!`);
+  }
+
+  async function broadcastItemToAll(item) {
+    const camp = getCampaign();
+    if (!isDmOf(camp)) return;
+    if (!camp.characters.length) return showToast('Nenhum jogador na campanha.');
+    if (!confirm(`Enviar uma cópia de "${item.name}" para TODOS os ${camp.characters.length} personagem(ns)?`)) return;
+    const rows = camp.characters.map(p => ({
+      campaign_id: camp.id,
+      character_id: p.id,
+      is_chest: false,
+      name: item.name,
+      qty: item.qty,
+      weight: item.weight,
+      category: item.category,
+      attuned: false,
+      image_url: item.image_url || null,
+      notes: item.notes || ''
+    }));
+    const { error } = await sb.from('items').insert(rows);
+    if (error) return alert('Erro ao enviar: ' + error.message);
+    closeModal();
+    await refresh();
+    showToast('Enviado para todos os personagens!');
   }
 
   function openItemModal(itemId) {
+    const camp = getCampaign();
     const ch = getChar();
     const it = ch.items.find(i => i.id === itemId);
     if (!it) return;
+    const editable = canEditChar(camp, ch);
     const slotOpts = [
       ['weapon1','Arma 1'],['weapon2','Arma 2'],['head','Cabeça'],['chest','Peitoral'],['legs','Calças'],['boots','Botas']
-    ].map(([k,l]) => `<button class="sm ${ch.slots[k]===it.id?'primary':''}" onclick="toggleSlot('${k}','${it.id}')">${l}</button>`).join('');
+    ].map(([k,l]) => `<button class="sm ${ch.slots[k]===it.id?'primary':''}" ${!editable?'disabled':''} onclick="toggleSlot('${k}','${it.id}')">${l}</button>`).join('');
 
     showModal(`
       <div class="row-between"><strong>${esc(it.name)}</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
-      <div class="muted">${esc(it.category)} • ${it.weight} kg un.</div>
-      ${it.notes ? `<div style="font-size:13px;background:var(--surface-2);padding:8px;border-radius:8px;">${esc(it.notes)}</div>` : ''}
+      <div class="row" style="gap:12px;">
+        ${itemThumbHtml(it, true)}
+        <div>
+          <div class="muted">${esc(it.category)} • ${it.weight} kg un.</div>
+          ${it.notes ? `<div style="font-size:13px;background:var(--surface-2);padding:8px;border-radius:8px;margin-top:6px;">${esc(it.notes)}</div>` : ''}
+        </div>
+      </div>
       <div class="row-between">
         <span>Quantidade: <strong>${it.qty}</strong></span>
-        <div class="row">
-          <button class="sm" onclick="changeQty('char','${it.id}',-1)">-</button>
-          <button class="sm" onclick="changeQty('char','${it.id}',1)">+</button>
-        </div>
+        ${editable ? `
+          <div class="row">
+            <button class="sm" onclick="changeQty('char','${it.id}',-1)">-</button>
+            <button class="sm" onclick="changeQty('char','${it.id}',1)">+</button>
+          </div>
+        ` : ''}
       </div>
       <div class="switch-row">
         <span>Sintonizado (máx 3)</span>
-        <input type="checkbox" ${it.attuned?'checked':''} onchange="toggleAttune('${it.id}', this.checked)" />
+        <input type="checkbox" ${it.attuned?'checked':''} ${!editable?'disabled':''} onchange="toggleAttune('${it.id}', this.checked)" />
       </div>
       <div><label class="field">Equipar no slot:</label><div class="row wrap">${slotOpts}</div></div>
-      <div class="grid-2" style="margin-top:6px;">
-        <button onclick="moveToChest('${it.id}')">🧰 Enviar ao Baú</button>
-        <button class="danger" onclick="deleteItem('char','${it.id}')">🗑 Excluir</button>
+      <div class="grid-2" style="margin-top:4px;">
+        <button onclick='copyItem(getChar().items.find(x=>x.id==="${it.id}"))'>📋 Copiar Item</button>
+        ${isDmOf(camp) ? `<button onclick='broadcastItemToAll(getChar().items.find(x=>x.id==="${it.id}"))'>📤 Enviar a todos</button>` : '<div></div>'}
       </div>
+      ${editable ? `
+        <div class="grid-2" style="margin-top:4px;">
+          <button onclick="moveToChest('${it.id}')">🧰 Enviar ao Baú</button>
+          <button class="danger" onclick="deleteItem('char','${it.id}')">🗑 Excluir</button>
+        </div>
+      ` : ''}
     `);
   }
 
@@ -940,8 +1365,13 @@
     if (!it) return;
     showModal(`
       <div class="row-between"><strong>${esc(it.name)}</strong><button class="sm ghost" onclick="closeModal()">✕</button></div>
-      <div class="muted">${esc(it.category)} • ${it.weight} kg un.</div>
-      ${it.notes ? `<div style="font-size:13px;background:var(--surface-2);padding:8px;border-radius:8px;">${esc(it.notes)}</div>` : ''}
+      <div class="row" style="gap:12px;">
+        ${itemThumbHtml(it, true)}
+        <div>
+          <div class="muted">${esc(it.category)} • ${it.weight} kg un.</div>
+          ${it.notes ? `<div style="font-size:13px;background:var(--surface-2);padding:8px;border-radius:8px;margin-top:6px;">${esc(it.notes)}</div>` : ''}
+        </div>
+      </div>
       <div class="row-between">
         <span>Quantidade: <strong>${it.qty}</strong></span>
         <div class="row">
@@ -949,24 +1379,30 @@
           <button class="sm" onclick="changeQty('chest','${it.id}',1)">+</button>
         </div>
       </div>
-      <div class="grid-2" style="margin-top:6px;">
+      <div class="grid-2" style="margin-top:4px;">
+        <button onclick='copyItem(getCampaign().chestItems.find(x=>x.id==="${it.id}"))'>📋 Copiar Item</button>
+        ${isDmOf(camp) ? `<button onclick='broadcastItemToAll(getCampaign().chestItems.find(x=>x.id==="${it.id}"))'>📤 Enviar a todos</button>` : '<div></div>'}
+      </div>
+      <div class="grid-2" style="margin-top:4px;">
         ${ch ? `<button class="primary" onclick="moveToChar('${it.id}')">🎒 Pegar (${esc(ch.name)})</button>` : '<div></div>'}
         <button class="danger" onclick="deleteItem('chest','${it.id}')">🗑 Excluir</button>
       </div>
     `);
   }
 
-  function changeQty(where, id, delta) {
+  async function changeQty(where, id, delta) {
     const list = where === 'chest' ? getCampaign().chestItems : getChar().items;
     const it = list.find(i => i.id === id);
     if (!it) return;
-    it.qty = Math.max(1, it.qty + delta);
-    persist();
+    const newQty = Math.max(1, it.qty + delta);
+    const { error } = await sb.from('items').update({ qty: newQty }).eq('id', id);
+    if (error) return showToast('Erro ao atualizar quantidade');
+    it.qty = newQty;
     where === 'chest' ? openChestItemModal(id) : openItemModal(id);
     render();
   }
 
-  function toggleAttune(id, checked) {
+  async function toggleAttune(id, checked) {
     const ch = getChar();
     const it = ch.items.find(i => i.id === id);
     if (!it) return;
@@ -975,69 +1411,66 @@
       openItemModal(id);
       return;
     }
+    const { error } = await sb.from('items').update({ attuned: checked }).eq('id', id);
+    if (error) return showToast('Erro ao sintonizar');
     it.attuned = checked;
-    persist();
     render();
   }
 
-  function toggleSlot(slotKey, itemId) {
+  async function toggleSlot(slotKey, itemId) {
     const ch = getChar();
-    if (ch.slots[slotKey] === itemId) {
-      ch.slots[slotKey] = null;
+    const slots = { ...ch.slots };
+    if (slots[slotKey] === itemId) {
+      slots[slotKey] = null;
     } else {
-      Object.keys(ch.slots).forEach(k => { if (ch.slots[k] === itemId) ch.slots[k] = null; });
-      ch.slots[slotKey] = itemId;
+      Object.keys(slots).forEach(k => { if (slots[k] === itemId) slots[k] = null; });
+      slots[slotKey] = itemId;
     }
-    persist();
+    const { error } = await sb.from('characters').update({ slots }).eq('id', ch.id);
+    if (error) return showToast('Erro ao equipar');
+    ch.slots = slots;
     openItemModal(itemId);
     render();
   }
 
-  function moveToChest(itemId) {
+  async function moveToChest(itemId) {
     const ch = getChar();
-    const camp = getCampaign();
-    const idx = ch.items.findIndex(i => i.id === itemId);
-    if (idx === -1) return;
-    const [it] = ch.items.splice(idx, 1);
-    it.attuned = false;
-    Object.keys(ch.slots).forEach(k => { if (ch.slots[k] === itemId) ch.slots[k] = null; });
-    camp.chestItems.push(it);
-    persist();
+    const slots = { ...ch.slots };
+    Object.keys(slots).forEach(k => { if (slots[k] === itemId) slots[k] = null; });
+    await sb.from('characters').update({ slots }).eq('id', ch.id);
+    const { error } = await sb.from('items').update({ is_chest: true, character_id: null, attuned: false }).eq('id', itemId);
+    if (error) return alert('Erro ao mover para o baú: ' + error.message);
     closeModal();
-    render();
+    await refresh();
     showToast('Enviado ao Baú do Grupo!');
   }
 
-  function moveToChar(itemId) {
+  async function moveToChar(itemId) {
     const ch = getChar();
-    const camp = getCampaign();
-    const idx = camp.chestItems.findIndex(i => i.id === itemId);
-    if (idx === -1 || !ch) return;
-    const [it] = camp.chestItems.splice(idx, 1);
-    ch.items.push(it);
-    persist();
+    if (!ch) return;
+    const { error } = await sb.from('items').update({ is_chest: false, character_id: ch.id }).eq('id', itemId);
+    if (error) return alert('Erro ao pegar item: ' + error.message);
     closeModal();
-    render();
+    await refresh();
     showToast(`Enviado para ${ch.name}!`);
   }
 
-  function deleteItem(where, itemId) {
+  async function deleteItem(where, itemId) {
     if (!confirm('Excluir este item?')) return;
-    if (where === 'chest') {
-      const camp = getCampaign();
-      camp.chestItems = camp.chestItems.filter(i => i.id !== itemId);
-    } else {
+    if (where === 'char') {
       const ch = getChar();
-      ch.items = ch.items.filter(i => i.id !== itemId);
-      Object.keys(ch.slots).forEach(k => { if (ch.slots[k] === itemId) ch.slots[k] = null; });
+      const slots = { ...ch.slots };
+      Object.keys(slots).forEach(k => { if (slots[k] === itemId) slots[k] = null; });
+      await sb.from('characters').update({ slots }).eq('id', ch.id);
     }
-    persist();
+    const { error } = await sb.from('items').delete().eq('id', itemId);
+    if (error) return alert('Erro ao excluir item: ' + error.message);
     closeModal();
-    render();
+    await refresh();
     showToast('Item removido.');
   }
 
-  render();
+  initApp();
 </script>
 </body>
 </html>

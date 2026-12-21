@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dnd-inventario-v2';
+const CACHE_NAME = 'dnd-inventario-v4';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -30,6 +30,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  if (event.request.url.includes('supabase.co')) return;
 
   event.respondWith(
     fetch(event.request)
