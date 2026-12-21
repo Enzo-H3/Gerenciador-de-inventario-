@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dnd-inventario-v1';
+const CACHE_NAME = 'dnd-inventario-v2';
 
 const ASSETS_TO_CACHE = [
   './',

@@ -318,7 +318,7 @@
 <div id="toast" class="toast hidden"></div>
 
 <script>
-  const STORAGE_KEY = 'dnd55_inventario_pwa_v1';
+  const STORAGE_KEY = 'dnd55_inventario_pwa_v2';
   const THEME_KEY = 'dnd55_inventario_theme_v1';
 
   const SIZE_MULT = {
@@ -331,51 +331,7 @@
   };
 
   const DEFAULT_STATE = {
-    campaigns: [
-      {
-        id: 'vaeloria',
-        name: 'Vaeloria',
-        weightMode: 'realista',
-        weightRules: { size: true, conMod: true, strMod: true },
-        chestCoins: { po: 120, pp: 45, pc: 30 },
-        chestItems: [
-          { id: 'c1', name: 'Corda de Cânhamo (15m)', qty: 2, weight: 5, category: 'Equipamento', notes: 'Resistente.' },
-          { id: 'c2', name: 'Kit de Curandeiro', qty: 1, weight: 1.5, category: 'Consumível', notes: '10 usos restantes.' }
-        ],
-        characters: [
-          {
-            id: 'jonas',
-            name: 'Jonas',
-            role: 'Mago',
-            size: 'Médio',
-            strMod: -1,
-            conMod: 2,
-            coins: { po: 35, pp: 12, pc: 8 },
-            slots: { weapon1: 'i1', weapon2: null, head: null, chest: 'i2', legs: null, boots: null },
-            items: [
-              { id: 'i1', name: 'Cajado Arcano', qty: 1, weight: 2, category: 'Arma', slot: 'weapon', attuned: false, notes: 'Foco arcano.' },
-              { id: 'i2', name: 'Manto da Proteção', qty: 1, weight: 1, category: 'Armadura', slot: 'chest', attuned: true, notes: '+1 CA e salvaguardas.' },
-              { id: 'i3', name: 'Poção de Cura', qty: 3, weight: 0.25, category: 'Consumível', slot: '', attuned: false, notes: 'Recupera 2d4+2 PV.' }
-            ]
-          },
-          {
-            id: 'waatrox',
-            name: 'Waatrox',
-            role: 'Guerreiro',
-            size: 'Médio',
-            strMod: 4,
-            conMod: 3,
-            coins: { po: 18, pp: 20, pc: 15 },
-            slots: { weapon1: 'w1', weapon2: 'w2', head: null, chest: 'w3', legs: null, boots: null },
-            items: [
-              { id: 'w1', name: 'Espada Longa', qty: 1, weight: 1.5, category: 'Arma', slot: 'weapon', attuned: false, notes: '1d8/1d10 cortante.' },
-              { id: 'w2', name: 'Escudo de Aço', qty: 1, weight: 3, category: 'Arma', slot: 'weapon', attuned: false, notes: '+2 CA.' },
-              { id: 'w3', name: 'Cota de Malha', qty: 1, weight: 27, category: 'Armadura', slot: 'chest', attuned: false, notes: 'CA 16.' }
-            ]
-          }
-        ]
-      }
-    ]
+    campaigns: []
   };
 
   let state = carregarEstadoLocal(DEFAULT_STATE);
